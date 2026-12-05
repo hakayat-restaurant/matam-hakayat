@@ -199,6 +199,18 @@ carriedDish.visible = false;
 carriedDish.position.set(0.42, 1.12, 0);
 waiter.group.add(carriedDish);
 
+// plate on the table: full while eating, empty (dirty) until the waiter cleans
+function setTablePlate(t, mode) { // mode: 'full' | 'empty' | null
+  if (!t.plate) {
+    const g = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.05, 16), M.dish);
+    const food = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), M.green); food.position.y = 0.18;
+    g.add(plate); g.add(food); g.userData.food = food;
+    g.position.set(t.pos.x, 0.84, t.pos.z + 0.35); scene.add(g); t.plate = g;
+  }
+  t.plate.visible = !!mode;
+  t.plate.userData.food.visible = mode === 'full';
+}
 // dishes cooked on the counter (one per taken order) + tutorial arrow
 const dishes = []; // {mesh, customer, ready, cook}
 function addDish(cust) {
@@ -330,7 +342,7 @@ function updateCustomer(c, dt) {
       if (c.eatTimer <= 0) {
         money += 25; served++; updateMoney();
         drawBubble(c.bubble, null);
-        c.state = 'leaving'; c.table.customer = null; c.table.dirty = true;
+        c.state = 'leaving'; c.table.customer = null; c.table.dirty = true; setTablePlate(c.table, 'empty');
         c.target.copy(DOOR);
       }
       break;
@@ -356,7 +368,7 @@ function nearestTable(pos, maxD) {
 function tryInteract() {
   // near a dirty table -> clean it
   const t = nearestTable(waiter.group.position, 1.9);
-  if (t && t.dirty && !t.customer) { t.dirty = false; return 'نضّفت الطاولة'; }
+  if (t && t.dirty && !t.customer) { t.dirty = false; setTablePlate(t, null); return 'نضّفت الطاولة'; }
   // near customer waiting to order -> take order
   if (t && t.customer && t.customer.state === 'waitOrder') {
     t.customer.state = 'waitFood'; drawBubble(t.customer.bubble, 'food'); addDish(t.customer);
@@ -364,7 +376,7 @@ function tryInteract() {
   }
   // carrying food -> deliver to waiting customer
   if (t && t.customer && t.customer.state === 'waitFood' && waiter.carrying && waiter.carryFor === t.customer) {
-    waiter.carrying = false; waiter.carryFor = null; carriedDish.visible = false; removeDishOf(t.customer);
+    waiter.carrying = false; waiter.carryFor = null; carriedDish.visible = false; removeDishOf(t.customer); setTablePlate(t, 'full');
     t.customer.state = 'eating'; t.customer.eatTimer = 4;
     drawBar(t.customer.bar, 1); t.customer.bar.sp.visible = false;
     return 'قدّمت الأكل';
@@ -496,7 +508,9 @@ if (STEPS > 0) {
       else if (phase === 1 && c.state === 'waitFood') { log.push('order taken@' + i); waiter.target.set(0, 0, -3.2); waiter.moving = true; phase = 2; }
       else if (phase === 1.5) {}
       else if (phase === 2 && waiter.carrying) { log.push('picked@' + i); waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; phase = 3; }
-      else if (phase === 3 && c.state === 'eating') { log.push('served@' + i); phase = 4; }
+      else if (phase === 3 && c.state === 'eating') { log.push('served@' + i + ' fullPlate=' + (c.table.plate.visible && c.table.plate.userData.food.visible)); phase = 4; }
+      else if (phase === 4 && c.table.dirty && !params.has('noclean')) { log.push('emptyPlate=' + (c.table.plate.visible && !c.table.plate.userData.food.visible)); waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; phase = 5; }
+      else if (phase === 5 && !c.table.dirty) { log.push('cleaned plateHidden=' + !c.table.plate.visible); phase = 6; }
     }
     log.push('money=' + money + ' dishesLeft=' + dishes.length + ' tutorialActive=' + tutorialActive());
     document.title = log.join(' | ');
