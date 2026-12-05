@@ -160,6 +160,23 @@ function walkTo(ent, dt, speed) {
   const dist = dir.length();
   if (dist < 0.12) return true;
   dir.normalize();
+  // steer around obstacles (tables) instead of getting stuck head-on
+  const p = ent.group.position;
+  for (const o of obstacles) {
+    const ox = o.x - p.x, oz = o.z - p.z, od = Math.hypot(ox, oz);
+    if (od > dist + o.r) continue;            // target is closer than the obstacle
+    if (Math.hypot(ent.target.x - o.x, ent.target.z - o.z) < o.r + 0.5) continue; // target is the obstacle itself (tap on a table): walk up to it
+    const ahead = ox * dir.x + oz * dir.z;
+    if (ahead <= 0 || od > o.r + 1.6) continue;
+    const side = dir.x * oz - dir.z * ox;     // >0: obstacle on the left
+    if (Math.abs(side) < o.r + 0.5) {
+      const ang = (side >= 0 ? -1 : 1) * Math.min(1.2, (o.r + 0.5 - Math.abs(side)) * 1.4 + 0.4) * (od < o.r + 0.9 ? 1.5 : 1);
+      const cs = Math.cos(ang), sn = Math.sin(ang);
+      const nx = dir.x * cs - dir.z * sn, nz = dir.x * sn + dir.z * cs;
+      dir.x = nx; dir.z = nz; dir.normalize();
+      break;
+    }
+  }
   ent.group.position.addScaledVector(dir, Math.min(speed * dt, dist));
   ent.group.rotation.y = Math.atan2(dir.x, dir.z);
   resolveCollision(ent.group.position, 0.35);
@@ -323,7 +340,7 @@ function tryInteract() {
   }
   // near counter -> pick up food
   const dc = Math.hypot(waiter.group.position.x - COUNTER_POS.x, waiter.group.position.z - (COUNTER_POS.z + 1.2));
-  if (dc < 1.6 && !waiter.carrying) {
+  if (dc < 2.3 && !waiter.carrying && customers.some(c => c.state === 'waitFood')) {
     waiter.carrying = true; carriedDish.visible = true;
     return 'خدت الطبق';
   }
@@ -356,10 +373,7 @@ function onTap(cx, cy) {
   }
 }
 renderer.domElement.addEventListener('pointerdown', e => onTap(e.clientX, e.clientY));
-renderer.domElement.addEventListener('pointerup', e => {
-  const msg = tryInteract();
-  if (msg) hintEl.textContent = msg;
-});
+
 
 // ---------- demo autoplay (headless verification, frame-driven) ----------
 let demoFrame = 0;
@@ -368,12 +382,12 @@ function demoTick() {
   if (demoFrame === 30) spawnCustomer();
   if (demoFrame === 200) { // seated by now: take order
     const c = customers[0];
-    if (c && c.state === 'waitOrder') { waiter.group.position.set(c.table.pos.x, 0, c.table.pos.z + 1.6); tryInteract(); }
+    if (c && c.state === 'waitOrder') { waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; } // walk like a tap on the table
   }
-  if (demoFrame === 260) { waiter.group.position.set(0, 0, -3.2); tryInteract(); } // pick dish
-  if (demoFrame === 320) { // serve
+  if (demoFrame === 360) { waiter.target.set(0, 0, -3.2); waiter.moving = true; } // pick dish
+  if (demoFrame === 480) { // serve
     const c = customers[0];
-    if (c && c.state === 'waitFood') { waiter.group.position.set(c.table.pos.x, 0, c.table.pos.z + 1.6); tryInteract(); }
+    if (c && c.state === 'waitFood') { waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; } // walk like a tap on the table
   }
 }
 
@@ -395,7 +409,17 @@ const frameTimes = [];
 let hintTimer = 0;
 
 function sim(dt) {
-  if (waiter.moving && walkTo(waiter, dt, 4.2)) waiter.moving = false;
+  if (waiter.moving) {
+    const bx = waiter.group.position.x, bz = waiter.group.position.z;
+    const arrived = walkTo(waiter, dt, 4.2);
+    const moved = Math.hypot(waiter.group.position.x - bx, waiter.group.position.z - bz);
+    waiter.stall = moved < 0.2 * 4.2 * dt ? (waiter.stall || 0) + dt : 0; // blocked by a table/chair
+    // auto-interact as soon as in range (taking order, serving, cleaning, picking dish)
+    const nearTarget = Math.hypot(waiter.group.position.x - waiter.target.x, waiter.group.position.z - waiter.target.z) < 2.2;
+    const msg = (arrived || nearTarget || waiter.stall > 0.1) ? tryInteract() : null;
+    if (msg) { hintEl.textContent = msg; waiter.moving = false; waiter.stall = 0; }
+    else if (arrived || waiter.stall > 0.25) { waiter.moving = false; waiter.stall = 0; }
+  }
   bob(waiter);
   updateSpawns(dt);
   for (const c of [...customers]) updateCustomer(c, dt);
@@ -422,9 +446,23 @@ function animate() {
 // headless test mode: ?steps=N runs N deterministic sim steps synchronously, renders once
 const STEPS = params.has('steps') ? parseInt(params.get('steps'), 10) : 0;
 if (STEPS > 0) {
+  if (params.has('walktest')) {
+    // deterministic: one customer, waiter "taps" the table centre, then the counter, then the table
+    { const tn = parseInt(params.get('walktest'), 10) || 0, rr = Math.random; Math.random = () => (tn + 0.5) / tables.length; spawnCustomer(); Math.random = rr; } spawnTimer = 1e9; const c = customers[0]; const log = [];
+    let phase = 0;
+    for (let i = 0; i < STEPS; i++) {
+      sim(1/60);
+      if (phase === 0 && c.state === 'waitOrder') { waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; phase = 1; log.push('tap table@' + i); }
+      else if (phase === 1 && c.state === 'waitFood') { log.push('order taken@' + i); waiter.target.set(0, 0, -3.2); waiter.moving = true; phase = 2; }
+      else if (phase === 2 && waiter.carrying) { log.push('picked@' + i); waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; phase = 3; }
+      else if (phase === 3 && c.state === 'eating') { log.push('served@' + i); phase = 4; }
+    }
+    log.push('money=' + money);
+    document.title = log.join(' | ');
+  } else
   for (let i = 0; i < STEPS; i++) { demoTick(); sim(1/60); }
   updateHint();
-  hud.textContent = `STEPS: ${STEPS} | قعدوا: ${served} | مشوا: ${lost} | n=${customers.length}` + (customers.length ? ` | c0: ${customers[0].state}` : '');
+  hud.textContent = `STEPS: ${STEPS} | قعدوا: ${served} | مشوا: ${lost} | n=${customers.length} | carry=${waiter.carrying} | wpos=${waiter.group.position.x.toFixed(1)},${waiter.group.position.z.toFixed(1)} | states=${customers.map(c=>c.state).join(",")}` + (customers.length ? ` | c0: ${customers[0].state}` : '');
   const draw = () => { renderer.render(scene, camera); requestAnimationFrame(draw); };
   requestAnimationFrame(draw);
 } else {
