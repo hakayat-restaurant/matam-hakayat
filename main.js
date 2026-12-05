@@ -190,7 +190,7 @@ function bob(ent) {
 const waiter = {
   group: makePerson(0xf5f0e6, true),
   target: new THREE.Vector3(0, 0, 3.5),
-  moving: false, carrying: false, phase: 0,
+  moving: false, carrying: false, carried: [], phase: 0,
 };
 waiter.group.position.set(0, 0, 3.5);
 scene.add(waiter.group);
@@ -198,6 +198,11 @@ const carriedDish = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 
 carriedDish.visible = false;
 carriedDish.position.set(0.42, 1.12, 0);
 waiter.group.add(carriedDish);
+const trayDishes = [carriedDish];
+for (let k = 1; k < 3; k++) { const m = carriedDish.clone(); m.position.y = 1.12 + k * 0.09; m.visible = false; waiter.group.add(m); trayDishes.push(m); }
+const TRAY_MAX = 3;
+function syncTray() { waiter.carrying = waiter.carried.length > 0; trayDishes.forEach((m, i) => { m.visible = i < waiter.carried.length; }); }
+function dropCarried(c) { const i = waiter.carried.indexOf(c); if (i >= 0) waiter.carried.splice(i, 1); syncTray(); }
 
 // plate on the table: full while eating, empty (dirty) until the waiter cleans
 function setTablePlate(t, mode) { // mode: 'full' | 'empty' | null
@@ -231,7 +236,7 @@ const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 14), new THREE.Me
 arrow.rotation.x = Math.PI; arrow.renderOrder = 10; arrow.visible = false; scene.add(arrow);
 let tutorialDone = false;
 function tutorialTarget() { // returns {pos, text} or null
-  if (waiter.carrying && waiter.carryFor && waiter.carryFor.table) return { pos: waiter.carryFor.table.pos, y: 2.6, text: '٤/٤ روّح للزبون وقدّم له الطبق', n: 4 };
+  if (waiter.carried.length && waiter.carried[0].table) return { pos: waiter.carried[0].table.pos, y: 2.6, text: '٤/٤ روّح للزبون وقدّم له الطبق', n: 4 };
   const rd = dishes.find(d => d.ready);
   if (rd) return { pos: rd.mesh.position, y: 1.9, text: '٣/٤ خد الطبق من الكاونتر (قرّب منه)', n: 3 };
   const w = customers.find(c => c.state === 'waitOrder');
@@ -330,7 +335,7 @@ function updateCustomer(c, dt) {
       drawBar(c.bar, Math.min(1, c.patience / PATIENCE));
       if (c.patience <= 0) {
         c.state = 'leaving'; lost++; removeDishOf(c);
-        if (waiter.carryFor === c) { waiter.carrying = false; waiter.carryFor = null; carriedDish.visible = false; }
+        dropCarried(c);
         c.bar.sp.visible = false; drawBubble(c.bubble, null);
         c.table.customer = null; c.target.copy(DOOR);
       }
@@ -375,8 +380,8 @@ function tryInteract() {
     return 'خدت الأوردر، الأكل بيتحضّر عالكاونتر';
   }
   // carrying food -> deliver to waiting customer
-  if (t && t.customer && t.customer.state === 'waitFood' && waiter.carrying && waiter.carryFor === t.customer) {
-    waiter.carrying = false; waiter.carryFor = null; carriedDish.visible = false; removeDishOf(t.customer); setTablePlate(t, 'full');
+  if (t && t.customer && t.customer.state === 'waitFood' && waiter.carried.includes(t.customer)) {
+    dropCarried(t.customer); removeDishOf(t.customer); setTablePlate(t, 'full');
     t.customer.state = 'eating'; t.customer.eatTimer = 4;
     drawBar(t.customer.bar, 1); t.customer.bar.sp.visible = false;
     return 'قدّمت الأكل';
@@ -384,16 +389,18 @@ function tryInteract() {
   // near counter -> pick up food
   const dc = Math.hypot(waiter.group.position.x - COUNTER_POS.x, waiter.group.position.z - (COUNTER_POS.z + 1.2));
   const rd = dishes.find(d => d.ready);
-  if (dc < 2.3 && !waiter.carrying && rd) {
-    waiter.carrying = true; waiter.carryFor = rd.customer; carriedDish.visible = true; rd.mesh.visible = false; rd.ready = false; rd.taken = true;
-    return 'خدت الطبق، وديه للزبون';
+  if (dc < 2.3 && waiter.carried.length < TRAY_MAX && rd) {
+    let n = 0;
+    for (const d of dishes) if (d.ready && waiter.carried.length < TRAY_MAX) { waiter.carried.push(d.customer); d.mesh.visible = false; d.ready = false; d.taken = true; n++; }
+    syncTray();
+    return n > 1 ? 'خدت ' + n + ' أطباق، وزّعهم على الطاولات' : 'خدت الطبق، وديه للزبون';
   }
   return null;
 }
 function tutorialActive() { return served + lost < 2; }
 function updateHint() {
   if (tutorialActive()) { const tt = tutorialTarget(); if (tt) { hintEl.textContent = tt.text; return; } }
-  if (waiter.carrying) hintEl.textContent = 'روّح على الطاولة اللي مستنية الأكل';
+  if (waiter.carrying) hintEl.textContent = 'روّح على الطاولة اللي مستنية الأكل (معاك ' + waiter.carried.length + ')';
   else {
     const waiting = customers.some(c => c.state === 'waitOrder');
     const hungry = customers.some(c => c.state === 'waitFood');
@@ -466,7 +473,7 @@ function sim(dt) {
     if (msg) { hintEl.textContent = msg; waiter.moving = false; waiter.stall = 0; }
     else if (arrived || waiter.stall > 0.25) { waiter.moving = false; waiter.stall = 0; }
   }
-  if (!waiter.moving && !waiter.carrying && dishes.some(d => d.ready)) { const m = tryInteract(); if (m) hintEl.textContent = m; }
+  if (!waiter.moving && waiter.carried.length < TRAY_MAX && dishes.some(d => d.ready)) { const m = tryInteract(); if (m) hintEl.textContent = m; }
   bob(waiter);
   for (const d of dishes) if (!d.ready && !d.taken) { d.cook -= dt; if (d.cook <= 0) { d.ready = true; d.mesh.visible = true; } }
   const tt = tutorialActive() ? tutorialTarget() : null;
@@ -497,7 +504,32 @@ function animate() {
 // headless test mode: ?steps=N runs N deterministic sim steps synchronously, renders once
 const STEPS = params.has('steps') ? parseInt(params.get('steps'), 10) : 0;
 if (STEPS > 0) {
-  if (params.has('walktest')) {
+  if (params.has('multitest')) {
+    // 3 customers at once: take all orders, wait for 3 plates, one counter trip, serve all three
+    const rr = Math.random; const tl = (params.get('multitest') || '0,3,4').split(',').map(Number);
+    for (const tn of tl) { Math.random = () => (tn + 0.5) / tables.length; spawnCustomer(); }
+    Math.random = rr; spawnTimer = 1e9; customers.forEach(c => c.patience = 999);
+    const log = []; let ph = 0, idx = 0, peak = 0;
+    for (let i = 0; i < STEPS; i++) {
+      sim(1/60);
+      peak = Math.max(peak, dishes.filter(d => d.ready).length);
+      if (ph === 0) { // visit each seated customer in turn
+        const c = customers[idx];
+        if (c && c.state === 'waitOrder' && !waiter.moving) { waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; }
+        if (c && c.state === 'waitFood') { idx++; if (idx >= customers.length) { ph = 1; log.push('all orders taken@' + i); } }
+      } else if (ph === 1 && dishes.length === customers.length && dishes.every(d => d.ready)) {
+        log.push('3 plates on counter@' + i); waiter.target.set(0, 0, -3.2); waiter.moving = true; ph = 2;
+      } else if (ph === 2 && waiter.carried.length === customers.length) {
+        log.push('tray=' + waiter.carried.length + '@' + i); ph = 3; idx = 0;
+      } else if (ph === 3) {
+        const c = customers.find(x => x.state === 'waitFood' && waiter.carried.includes(x));
+        if (c && !waiter.moving) { waiter.target.set(c.table.pos.x, 0, c.table.pos.z); waiter.moving = true; }
+        if (!waiter.carried.length) { log.push('all served@' + i); ph = 4; }
+      }
+    }
+    log.push('money=' + money + ' served=' + served + ' lost=' + lost + ' peakReady=' + peak);
+    document.title = log.join(' | ');
+  } else if (params.has('walktest')) {
     // deterministic: one customer, waiter "taps" the table centre, then the counter, then the table
     { const tn = parseInt(params.get('walktest'), 10) || 0, rr = Math.random; Math.random = () => (tn + 0.5) / tables.length; spawnCustomer(); Math.random = rr; } spawnTimer = 1e9; const c = customers[0]; const log = [];
     let phase = 0;
