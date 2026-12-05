@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>مطعم ماهر</title>
+<title>مطعم حكايات</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#2b1d13">
 <style>
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#2b1d13;touch-action:none;
     font-family:'Segoe UI',Tahoma,sans-serif;-webkit-user-select:none;user-select:none}
@@ -20,7 +22,15 @@
 <div id="hud">FPS: --</div>
 <div id="money">0 ج</div>
 <div id="hint">اضغط على الأرض عشان تمشي</div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
-<script type="module" src="./main.js"></script>
+<script>
+// loads the whole game from local files (no internet needed), then starts it
+(async()=>{
+  try{ if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{}); }catch(e){}
+  const parts=["g1.js", "g2.js", "g3.js", "g4.js"];
+  const texts=await Promise.all(parts.map(p=>fetch(p).then(r=>{if(!r.ok)throw new Error(p);return r.text();})));
+  const url=URL.createObjectURL(new Blob([texts.map(t=>t.endsWith('\n')?t.slice(0,-1):t).join('')],{type:'text/javascript'}));
+  const s=document.createElement('script'); s.src=url; document.body.appendChild(s);
+})().catch(e=>{document.getElementById('hint').textContent='مشكلة في تحميل اللعبة: '+e.message;});
+</script>
 </body>
 </html>
