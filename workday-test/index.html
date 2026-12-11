@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مطعم حكايات | اختبار الشيفت</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2b1d13">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#2b1d13;
+    font-family:Tahoma,'Segoe UI',sans-serif;user-select:none;-webkit-user-select:none}
+  canvas{display:block;touch-action:none}
+  .game-top{position:fixed;z-index:10;top:calc(env(safe-area-inset-top,0px) + 12px);
+    inset-inline:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;pointer-events:none}
+  .chip{display:flex;align-items:center;gap:7px;min-height:45px;min-width:0;padding:5px 9px;
+    border-radius:12px;border:1px solid #9a7651;background:#291910;color:#fff2d8;
+    box-shadow:0 3px 0 #180e09,0 7px 14px #170d0870;font-size:14px;line-height:1.25}
+  .brand{font-weight:bold}
+  .brand small,.balance small{display:block;color:#edc8a0;font-weight:normal;font-size:11px;line-height:1.5}
+  .balance{font-variant-numeric:tabular-nums;text-align:start}
+  #money{display:block;color:#ffd777;font-weight:bold;white-space:nowrap}
+  .icon{width:28px;height:28px;display:block;flex:none;filter:drop-shadow(0 2px 1px #130a08aa)}
+  #hud{position:fixed;z-index:11;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);
+    padding:6px 10px;border-radius:8px;background:#000c;color:#fff;font:12px monospace;direction:ltr;pointer-events:none}
+  html:not(.game-debug) #hud{display:none}
+  .game-tip{position:fixed;z-index:10;inset-inline:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    width:max-content;max-width:calc(100% - 24px);margin-inline:auto;pointer-events:none}
+  #hint{min-width:0;line-height:1.45;overflow-wrap:anywhere}
+  @media(max-width:340px){.game-top{inset-inline:8px}.chip{font-size:13px;gap:5px;padding-inline:7px}.icon{width:24px;height:24px}}
+  [hidden]{display:none!important}
+  #day-status{position:fixed;z-index:10;top:calc(env(safe-area-inset-top,0px) + 84px);inset-inline:12px;width:max-content;max-width:calc(100% - 24px);margin-inline:auto;padding:7px 12px;border-radius:9px;background:#291910;color:#fff2d8;font-size:13px;pointer-events:none}
+  #workday{position:fixed;z-index:20;inset:0;display:grid;place-items:center;background:#140b06bb;padding:16px;overflow:auto}
+  #workday article{border:1px solid #a77a4b;border-radius:20px;background:#291910;color:#fff2d8;padding:24px;width:min(100%,370px);text-align:center;box-shadow:0 14px 38px #100703aa}
+  #workday h1{font-size:23px;margin:0 0 10px}#workday p{font-size:15px;line-height:1.8;margin:0 0 16px}#workday small{display:block;color:#f4c99b;line-height:1.65}
+  #workday button{border:0;border-radius:10px;background:#ffd27c;color:#30180c;font:inherit;font-weight:bold;padding:10px 20px;min-height:46px;margin:0 0 10px;cursor:pointer}
+  #workday button:focus-visible{outline:2px solid white;outline-offset:3px}
+</style>
+</head>
+<body>
+<div id="hud">FPS: --</div>
+<header class="game-top">
+  <div class="chip brand">
+    <svg class="icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <path d="M4 22h24l-3 5H7z" fill="#a65c34"/><path d="M6 20a10 10 0 0 1 20 0z" fill="#b87342"/>
+      <path d="M7 18a9 9 0 0 1 18 0z" fill="#f5b666"/><path d="M10 16c.7-2.7 2.5-4 4.5-4.5" fill="none" stroke="#ffedba" stroke-width="1.7" stroke-linecap="round"/>
+      <circle cx="16" cy="8" r="2" fill="#ffda88"/><rect x="3" y="19" width="26" height="3" rx="1.5" fill="#ffd982"/>
+    </svg>
+    <div>مطعم حكايات<small>نسخة تجريبية</small></div>
+  </div>
+  <div class="chip balance">
+    <svg class="icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <path d="M5 15v4c0 5 4 8 9 8s9-3 9-8v-4z" fill="#ad581d"/><ellipse cx="14" cy="15" rx="9" ry="6" fill="#ffd66c"/>
+      <path d="M10 10v4c0 5 4 8 9 8s9-3 9-8v-4z" fill="#c37222"/><ellipse cx="19" cy="10" rx="9" ry="6" fill="#ffda71"/>
+      <ellipse cx="19" cy="10" rx="6" ry="3.8" fill="none" stroke="#c88837" stroke-width="1.3"/><path d="M17 9h4l-4 3" fill="none" stroke="#95521b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div><small id="money-label">فلوس اللعب</small><span id="money">0 ج</span><small id="saved-balance" hidden></small></div>
+  </div>
+</header>
+<div class="chip game-tip">
+  <svg class="icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <ellipse cx="15" cy="12" rx="11" ry="6.5" fill="none" stroke="#a66642" stroke-width="2"/>
+    <ellipse cx="15" cy="11" rx="6" ry="3.5" fill="none" stroke="#ffcf83" stroke-width="1.7"/>
+    <path d="M14 20V10a2 2 0 1 1 4 0v7l2-1 5 2 1 4-3 6h-8l-5-7a2 2 0 0 1 3-2z" fill="#f2ae66" stroke="#92512d" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="m15 27 8-1" stroke="#ffdea2" stroke-width="1.4" stroke-linecap="round"/>
+  </svg>
+  <span id="hint">اضغط على الأرض عشان تمشي</span>
+</div>
+<div id="day-status" hidden></div>
+<section id="workday" aria-labelledby="day-title" hidden>
+  <article><h1 id="day-title"></h1><p></p><button type="button"></button><small></small></article>
+</section>
+<script>
+(() => {
+  'use strict';
+  const query = new URLSearchParams(location.search);
+  if (['debug', 'steps', 'demo', 'feeltest'].some(key => query.has(key))) return;
+  const KEY = 'hakayat-workday-v1';
+  const DURATION = 90;
+  const TARGET = 3;
+  const ROOT = document.querySelector('#workday');
+  const title = ROOT.querySelector('h1');
+  const detail = ROOT.querySelector('p');
+  const action = ROOT.querySelector('button');
+  const notice = ROOT.querySelector('small');
+  const status = document.querySelector('#day-status');
+  const balance = document.querySelector('#saved-balance');
+  document.querySelector('#money-label').textContent = 'فلوس الشيفت';
+  const ar = new Intl.NumberFormat('ar-EG');
+  const fn = n => ar.format(n);
+  let saved = { day: 1, total: 0 };
+  let persistent = true;
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY));
+    if (data && Number.isSafeInteger(data.day) && data.day >= 1 && data.day <= 100000 && Number.isSafeInteger(data.total) && data.total >= 0 && data.total <= 7500000) saved = data;
+  } catch { persistent = false; }
+  function showBalance() {
+    balance.textContent = `${persistent ? 'إجمالي محفوظ' : 'الإجمالي مؤقت'}: ${fn(saved.total)} ج`;
+    balance.hidden = false;
+  }
+  showBalance();
+  let phase = 'ready', remaining = DURATION;
+  let rendered = '';
+  function updateStatus(served) {
+    const value = `اليوم ${fn(saved.day)} · ${fn(Math.min(served, TARGET))} من ${fn(TARGET)} زباين · ${fn(Math.max(0, Math.ceil(remaining)))} ث`;
+    if (value !== rendered) { status.textContent = rendered = value; }
+  }
+  function show(heading, body, button) {
+    title.textContent = heading;
+    detail.textContent = body;
+    action.textContent = button;
+    notice.textContent = persistent ? '' : 'الحفظ مش متاح في المتصفح ده. التقدم ممكن يضيع لما تقفل الصفحة.';
+    ROOT.hidden = false;
+    action.focus({preventScroll:true});
+  }
+  function complete(cleared, earned, served) {
+    phase = 'done';
+    status.hidden = true;
+    if (cleared) {
+      saved = { day: saved.day + 1, total: saved.total + earned };
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); persistent = true; } catch { persistent = false; }
+      showBalance();
+    }
+    show(cleared ? 'اليوم خلص بنجاح!' : 'وقت الشيفت خلص',
+      `خدمت ${fn(served)} من ${fn(TARGET)} زباين وكسبت ${fn(earned)} جنيه لعب في الشيفت.` + (cleared ? ` إجمالي فلوس الشيفتات الناجحة: ${fn(saved.total)} ج.` : ' جرّب نفس اليوم تاني. الشيفت ده مش بيتحسب في تقدمك.'),
+      cleared ? 'اليوم اللي بعده' : 'جرّب تاني');
+  }
+  action.addEventListener('click', () => {
+    if (phase === 'ready') {
+      phase = 'playing';
+      ROOT.hidden = true; status.hidden = false;
+      updateStatus(0);
+    } else if (phase === 'done') location.reload();
+  });
+  window.hakayatWorkday = Object.freeze({
+    active: () => phase === 'playing' && !document.hidden,
+    tick(dt, earned, served) {
+      if (phase !== 'playing') return;
+      remaining -= dt;
+      if (served >= TARGET || remaining <= 0) complete(served >= TARGET, earned, served);
+      else updateStatus(served);
+    }
+  });
+  show(`ابدأ اليوم ${fn(saved.day)}`,`خد أوردر وقدّم الأكل لـ ${fn(TARGET)} زباين في ${fn(DURATION)} ثانية. التقدم بيتحفظ بعد الشيفت الناجح على نفس المتصفح. إجمالي فلوسك المحفوظة: ${fn(saved.total)} ج.`, 'ابدأ الشيفت');
+})();
+
+</script>
+<script>
+const displayParams = new URLSearchParams(location.search);
+if(displayParams.has('debug') || displayParams.has('steps')) document.documentElement.classList.add('game-debug');
+// loads the whole game from local files (no internet needed), then starts it
+(async()=>{
+  try{ if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {scope:'./'}).catch(()=>{}); }catch(e){}
+  const parts=["../g1.js", "../g2.js", "../g3.js", "g4-test.js"];
+  const texts=await Promise.all(parts.map(p=>fetch(p).then(r=>{if(!r.ok)throw new Error(p);return r.text();})));
+  const url=URL.createObjectURL(new Blob([texts.map(t=>t.endsWith('\n')?t.slice(0,-1):t).join('')],{type:'text/javascript'}));
+  const s=document.createElement('script'); s.src=url; document.body.appendChild(s);
+})().catch(e=>{document.getElementById('hint').textContent='مشكلة في تحميل اللعبة: '+e.message;});
+</script>
+</body>
+</html>
